@@ -1,0 +1,7 @@
+Name: Aditya
+College: G H Raisoni International Skill Tech University, Pune
+Roll Number: 26SCYS03
+Branch: B.Tech CSE (Cybersecurity)
+Year: 1st Year
+GitHub Username: NotAditya01
+One Line About Yourself: First-year CS student interested in cybersecurity, web apps, and practical Web3 tooling.
