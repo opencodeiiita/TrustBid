@@ -1,0 +1,7 @@
+Name: Anshu Kashyap
+College: Gurukula Kangri Vishwavidyalaya, Haridwar
+Roll Number: 256301061
+Branch: Computer Science and Engineering (CSE)
+Year: 2nd Year
+GitHub Username: kashyapanshu3108-ops
+About me:  Full-stack developer and AI enthusiast who loves building web apps and solving DSA problems in C++.
