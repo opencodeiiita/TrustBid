@@ -1,0 +1,7 @@
+﻿Name: Daksh Agrawal
+College: ATLAS SkillTech University
+Roll Number: 2609073
+Branch: Computer Science with AI & ML
+Year: 1st
+GitHub Username: IntellectDaksh
+One Line About Yourself: First-year CS (AI & ML) student excited to build and learn Web3 and backend systems during OpenCode 26.
