@@ -1,35 +1,78 @@
-import { Link } from "react-router-dom";
-import { useWeb3 } from "../context/Web3Context";
+﻿import { useState } from 'react';
+import { NavLink, Link } from 'react-router-dom';
+import './Navbar.css';
 
-/**
- * Navbar + MetaMask Connect
- */
+const NAV_ITEMS = [
+  { label: 'Explore', to: '/' },
+  { label: 'Create Auction', to: '/create' },
+  { label: 'Auction Detail', to: '/auction/1' },
+  { label: 'My Bids', to: '/my-bids' },
+  { label: 'Dispute DAO', to: '/disputes' },
+];
+
 export default function Navbar() {
-  const { account, connectWallet } = useWeb3();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const handleWalletClick = () => {
+    console.log('Connect MetaMask clicked');
+    setMenuOpen(false);
+  };
 
   return (
-    <header
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        padding: "14px 24px",
-        background: "#0f172a",
-        borderBottom: "1px solid #24324d",
-      }}
-    >
-      <div style={{ display: "flex", gap: "20px", alignItems: "center" }}>
-        <Link to="/" style={{ color: "#38bdf8", fontWeight: 800, textDecoration: "none", fontSize: "1.15rem" }}>
+    <header className="navbar">
+      <div className="navbar-container">
+        <Link to="/" className="navbar-brand" onClick={() => setMenuOpen(false)}>
           TrustBid
         </Link>
-        <Link to="/" style={{ color: "#e2e8f0", textDecoration: "none" }}>Explore</Link>
-        <Link to="/create" style={{ color: "#e2e8f0", textDecoration: "none" }}>Create Auction</Link>
-        <Link to="/my-bids" style={{ color: "#e2e8f0", textDecoration: "none" }}>My Bids</Link>
-        <Link to="/disputes" style={{ color: "#e2e8f0", textDecoration: "none" }}>Dispute DAO</Link>
+
+        <nav className="navbar-links" aria-label="Primary Navigation">
+          {NAV_ITEMS.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="desktop-wallet">
+          <button type="button" className="wallet-btn" onClick={handleWalletClick}>
+            Connect MetaMask
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="menu-toggle"
+          aria-label="Toggle navigation menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((prev) => !prev)}
+        >
+          {menuOpen ? '✕' : '☰'}
+        </button>
       </div>
-      <button className="btn-primary" onClick={connectWallet}>
-        {account ? `${account.slice(0, 6)}...${account.slice(-4)}` : "Connect MetaMask"}
-      </button>
+
+      {menuOpen && (
+        <nav className="mobile-menu" aria-label="Mobile Navigation">
+          {NAV_ITEMS.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+              onClick={() => setMenuOpen(false)}
+            >
+              {item.label}
+            </NavLink>
+          ))}
+          <button type="button" className="wallet-btn" onClick={handleWalletClick}>
+            Connect MetaMask
+          </button>
+        </nav>
+      )}
     </header>
   );
 }
