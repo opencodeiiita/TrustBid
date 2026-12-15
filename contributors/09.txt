@@ -1,0 +1,7 @@
+Name: Rushal Bangar
+College: Matoshri College of Engineering and Research Centre
+Roll Number: 09
+Branch: AI&DS
+Year: 2nd Year
+GitHub Username: RushalBangar
+One Line About Yourself: AI engineer and full-stack developer building intelligent systems, multimodal AI apps, and open-source projects.
