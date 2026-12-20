@@ -17,8 +17,14 @@ contract AssetNFT is ERC721URIStorage, Ownable {
 
     constructor() ERC721("TrustBid Asset", "TBID") Ownable(msg.sender) {}
 
+/**
+  * @notice Mints a new NFT and assigns it to the specified recipient.
+  * @param to The address that will receive the newly minted NFT.
+  * @param metadataURI The URI pointing to the asset's stored metadata.
+  * @return The unique token ID generated for the newly minted NFT.
+  */
+
     function mintAsset(address to, string calldata metadataURI) external returns (uint256) {
-        // Pending: Validate non-zero recipient and non-empty metadataURI
         require(to != address(0), "Invalid recipient");
         require(bytes(metadataURI).length > 0, "Empty metadataURI");
         uint256 tokenId = ++_nextTokenId;
