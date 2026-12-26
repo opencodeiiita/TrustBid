@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import auctionRoutes from "./routes/auctionRoutes.js";
+import ipfsRoutes from "./routes/ipfsRoutes.js";
 
 dotenv.config();
 
@@ -34,6 +35,7 @@ app.get("/api/v1/health", (_req, res) => {
 });
 
 app.use("/api/v1/auctions", auctionRoutes);
+app.use("/api/v1/ipfs", ipfsRoutes);
 
 // 404 handler for undefined routes
 app.use((req, res) => {
