@@ -1,0 +1,19 @@
+TrustBid - UI/UX Design Notes
+
+Color Palette
+Primary:     #93000A  (buttons, links)
+Secondary:   #434655  (phase badges, highlights)
+Background:  #F4F4F5
+Cards:       #F1F5F9
+Text:        #11131B
+
+Typography
+Font:     Inter
+Heading:  32px, Bold
+Subhead:  24px, Semi-Bold
+Body:     16px, Regular
+Caption:  12px, Regular
+
+Design Links (view only)
+Figma: https://www.figma.com/design/k1D8T1RdMWbjlGunichTxW/UI-UX?node-id=0-1&t=3KJDR5ix8XQCNvFb-1
+Canva: https://canva.link/adlfohyhua7z82q
