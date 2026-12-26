@@ -1,7 +1,9 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+import multer from "multer";
 import auctionRoutes from "./routes/auctionRoutes.js";
+import ipfsRoutes from "./routes/ipfsRoutes.js";
 
 dotenv.config();
 
@@ -34,6 +36,7 @@ app.get("/api/v1/health", (_req, res) => {
 });
 
 app.use("/api/v1/auctions", auctionRoutes);
+app.use("/api/v1/ipfs", ipfsRoutes);
 
 // 404 handler for undefined routes
 app.use((req, res) => {
@@ -44,17 +47,36 @@ app.use((req, res) => {
   });
 });
 
+// Translate Multer upload errors into safe 400 Bad Request responses
+function formatMulterError(err) {
+  switch (err.code) {
+    case "LIMIT_FILE_SIZE":
+      return "Each file must not exceed 5 MB.";
+    case "LIMIT_FILE_COUNT":
+      return "Maximum of 3 files allowed per request.";
+    case "LIMIT_UNEXPECTED_FILE":
+      return `Unexpected or duplicate file field: "${err.field}".`;
+    default:
+      return err.message || "Invalid multipart file upload.";
+  }
+}
+
 // Centralized error-handling middleware
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
   const isMalformedJson =
     err instanceof SyntaxError && err.status === 400 && "body" in err;
-  const statusCode = isMalformedJson
-    ? 400
-    : err.status || err.statusCode || 500;
+  const isMulterError = err instanceof multer.MulterError;
+
+  const statusCode =
+    isMalformedJson || isMulterError
+      ? 400
+      : err.status || err.statusCode || 500;
   const message = isMalformedJson
     ? "Invalid JSON payload"
-    : err.message || "Internal Server Error";
+    : isMulterError
+      ? formatMulterError(err)
+      : err.message || "Internal Server Error";
 
   console.error(`[ERROR] ${statusCode} - ${message}`);
 
