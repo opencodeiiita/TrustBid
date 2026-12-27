@@ -1,0 +1,7 @@
+Name: Riddhi
+College: KLH University
+Roll Number: 2510040078
+Branch: ECE
+Year: 2nd Year
+GitHub Username: riddhilahoti-12
+One Line About Yourself: 2nd-year B.Tech ECE student interested in AI/ML, frontend engineering, and open-source software.

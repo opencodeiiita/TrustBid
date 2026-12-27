@@ -1,13 +1,13 @@
-import { Router } from "express";
+import express from "express";
 
-const router = Router();
+const router = express.Router();
 
-// Placeholder routes for off-chain auction metadata cache
+// Placeholder routes for off-chain auction metadata and listings
 router.get("/", (_req, res) => {
   res.status(200).json({
     status: "ok",
     auctions: [],
-    message: "Placeholder — wire to on-chain events or indexer",
+    message: "Placeholder auction list — pending on-chain indexer integration",
   });
 });
 
@@ -15,7 +15,8 @@ router.get("/:id", (req, res) => {
   res.status(200).json({
     status: "ok",
     auctionId: req.params.id,
-    message: "Placeholder auction details",
+    auction: null,
+    message: "Placeholder auction detail — pending on-chain indexer integration",
   });
 });
 
