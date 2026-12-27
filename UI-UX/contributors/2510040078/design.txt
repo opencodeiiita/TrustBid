@@ -1,0 +1,167 @@
+TrustBid — Brand Identity & DApp UI/UX Design Documentation
+OpenCode '26 | Issue #120 | Contributor Roll No: 2510040078
+
+========================================================================
+1. BRAND CONCEPT
+========================================================================
+Brand Name: TrustBid
+Positioning: "Secure assets. Transparent auctions."
+Concept: TrustBid is a decentralized, trustless sealed-bid auction protocol
+combining ERC-721 AssetNFTs, upfront ETH escrow, keccak256 Commit-Reveal
+bidding, Pinata/IPFS provenance, and 3-5 juror Dispute DAO arbitration.
+The visual identity pairs a custom geometric circular emblem (navy enclosure
+with sky-blue stepped ascending path and white crossbars) with a clean,
+light-first editorial-fintech interface designed for high trust and clarity.
+
+========================================================================
+2. LOGO VARIANTS (CANVA)
+========================================================================
+- Circle Logo (logo-circle.png): Compact Navy Blue (#142B4D) circular mark
+  with Sky Blue (#72C7F4) stepped path and Pure White (#FFFFFF) crossbars.
+  Built for favicons, wallet avatars, and small UI contexts.
+- Banner Logo (logo-banner.png): Horizontal Pure White (#FFFFFF) brand
+  banner featuring the circular emblem, editorial serif "TrustBid" wordmark,
+  dual-tone Pastel Pink (#F4C9D8) + Sky Blue (#72C7F4) rule, tagline
+  "SECURE ASSETS • TRANSPARENT AUCTIONS", and phase pills (STAGE, REVEAL,
+  SETTLE, DIFFER).
+- Combined Logo (logo-combined.png): Integrated DApp navbar lockup pairing
+  the circular emblem with the "TrustBid" wordmark and Pastel Pink/Sky Blue
+  underline accent.
+
+========================================================================
+3. COLOR PALETTE (HEX CODES)
+========================================================================
+Primary Brand & Surfaces:
+- Navy Blue (Primary Structure & Headings): #142B4D
+- Sky Blue (Primary Interactive Accent):    #72C7F4
+- Pure White (Canvas & Card Surfaces):      #FFFFFF
+- Pastel Pink (Restrained Highlights):      #F4C9D8
+- Near Black (Body Text & Financial Values):#111318
+
+Supporting UI Tokens:
+- Subtle Page Background:                   #F5FAFE
+- Sky Blue Soft Tint:                       #EAF6FE
+- Pastel Pink Soft Tint (Warnings/Dispute): #FDF3F7
+- Muted Metadata Text:                      #526075
+- Subtle Border:                            #D8E6F2
+
+Semantic Phase Badges:
+- COMMIT:   Bg #EAF6FE | Text #142B4D | Border #72C7F4
+- REVEAL:   Bg #FEF3C7 | Text #92400E | Border #F59E0B
+- ENDED:    Bg #F1F5F9 | Text #334155 | Border #94A3B8
+- SETTLED:  Bg #E0F2FE | Text #0369A1 | Border #38BDF8
+- DISPUTED: Bg #FDF2F8 | Text #9D174D | Border #F4C9D8
+
+========================================================================
+4. FONT FAMILIES & HIERARCHY
+========================================================================
+- Headings & Brand: Plus Jakarta Sans (Bold / SemiBold)
+  - Page Headings:    32-34px (Desktop) / 24-26px (Mobile)
+  - Section Headings: 20-24px
+  - Card Titles:      16-18px
+- Body & UI Controls: Inter (Regular / Medium / Semi Bold / Bold)
+  - Body Text:        14-15px
+  - Labels & Meta:    12-13px
+- Technical & Financial Data: JetBrains Mono (Regular / Medium)
+  - Wallet addresses, keccak256 hashes, IPFS CIDs, ETH amounts (tabular)
+
+========================================================================
+5. SPACING SYSTEM
+========================================================================
+8px base grid: 4, 8, 12, 16, 24, 32, 40, 48, 64px.
+- Card border radius: 12px
+- Button & input radius: 8px
+- Desktop content max-width: 1280px (80px horizontal padding on 1440px)
+
+========================================================================
+6. DESKTOP VIEWPORT
+========================================================================
+- Reference Width: 1440px (1280px content container)
+- Two-column layouts for Create Auction (IPFS vs On-Chain) and Auction
+  Detail (Asset/Timeline vs Commit/Reveal Action Panel).
+
+========================================================================
+7. MOBILE VIEWPORT
+========================================================================
+- Reference Width: 390px (validated for narrow single-column stacking)
+- 16px horizontal padding, full-width primary actions (>=44px touch target),
+  compact navbar with truncated wallet pill and menu trigger.
+
+========================================================================
+8. CANVA LINKS
+========================================================================
+- Circle Logo:   https://www.canva.com/design/DAHe8U5KBdc/3s8nCdt3Na_3TEE1RCwMSA/edit
+                 (Short: https://canva.link/4mipa3m26f3iokv)
+- Banner Logo:   https://www.canva.com/design/DAHe8VaCOL0/XhmYufRqJGzUFctjmZAwwg/edit
+                 (Short: https://canva.link/4y810lej7huejga)
+- Combined Logo: https://www.canva.com/design/DAHe8S-x6FY/ohhmtmWzfWP0ehAwiaDKmw/edit
+                 (Short: https://canva.link/q9vx0ez23cswa74)
+
+========================================================================
+9. FIGMA LINK
+========================================================================
+- Project: TrustBid — Decentralized Auction Platform UI/UX
+- URL: https://www.figma.com/design/MwBeHu1AKbbap4kUQ80flS
+
+========================================================================
+10. SCREEN DESCRIPTIONS (6 DESKTOP + 6 MOBILE)
+========================================================================
+1. Explore Auctions (explore-auctions-desktop.png / mobile.png):
+   Hero ("Discover auctions. Bid with confidence."), phase filters
+   (All/Commit/Reveal/Ended/Settled/Disputed), search bar, and 4-column
+   auction card grid with token ID, IPFS CID, starting price, and deposit.
+2. Create Auction + IPFS Upload (create-auction-desktop.png / mobile.png):
+   5-step progress indicator separating off-chain Pinata IPFS upload
+   (with public-CID notice) from on-chain AssetNFT minting and
+   AuctionHouse.createAuction() configuration.
+3. Auction Detail — Commit Phase (auction-commit-desktop.png / mobile.png):
+   Asset metadata, IPFS document buttons, on-chain event timeline, and
+   Commit Sealed Bid panel with masked passphrase, show/hide toggle, and
+   live keccak256(bidWei, secret, bidder) commitment hash preview.
+4. Auction Detail — Reveal & Settlement (auction-reveal-settlement-desktop.png / mobile.png):
+   Distinct REVEAL state with local-vault bid retrieval, masked secret,
+   balance-due calculation, revealed bids list, unrevealed-deposit
+   slashing note, and post-ENDED settlement summary.
+5. My Bids & Secret Vault (my-bids-vault-desktop.png / mobile.png):
+   Personal dashboard with summary metrics, localStorage security warning,
+   Export/Import Vault JSON actions, and per-auction Reveal/Refund actions.
+6. Dispute DAO (dispute-dao-desktop.png / mobile.png):
+   Juror-gated (isJuror) arbitration panel showing escrow amount, IPFS
+   evidence CID, live vote distribution, and 3 voting choices (Refund Buyer,
+   Release Seller, Split 50/50) + Resolve Dispute action.
+
+========================================================================
+11. COMPONENT CONVENTIONS
+========================================================================
+Reusable Figma components on Page 1 ("Design System"):
+- TrustBidLogo (vector emblem + wordmark)
+- PhaseBadge (variants: COMMIT, REVEAL, ENDED, SETTLED, DISPUTED)
+- Button (variants: Primary, Accent, Secondary, Danger)
+- TrustBid Brand Tokens variable collection
+
+========================================================================
+12. RESPONSIVE DESIGN DECISIONS
+========================================================================
+- Desktop 2-column split views collapse to priority-ordered single-column
+  stacks on 390px mobile (asset/status first, primary action below).
+- Multi-card grids convert to full-width stacked cards with 12-14px gaps.
+- Long hashes and CIDs use JetBrains Mono with safe truncation/copy.
+
+========================================================================
+13. DEVELOPER HANDOFF NOTES
+========================================================================
+- Keep IPFS upload (/api/v1/ipfs/upload) decoupled from AssetNFT.mintAsset()
+  and AuctionHouse.createAuction() transactions.
+- Never store bid secrets on-chain; mask by default in UI and warn users
+  about browser localStorage persistence.
+- Settlement (settleAuction) and slashing (slashUnrevealed) are only valid
+  after Phase.ENDED (revealDeadline passed).
+
+========================================================================
+14. AI ASSISTANCE DISCLOSURE
+========================================================================
+- Agent used: Antigravity (Gemini)
+- Assistance provided: Repository research across frontend/contracts/backend,
+  Canva & Figma MCP workspace orchestration, layout construction, PNG
+  exports, and design.txt documentation. Final logo emblem and Canva
+  adjustments were created/finalized directly by the contributor.
