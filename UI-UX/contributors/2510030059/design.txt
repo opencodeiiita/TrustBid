@@ -6,8 +6,8 @@ Track       : UI/UX Design (Issue #120)
 --------------------------------------------------------
 1. PUBLIC DESIGN LINKS (VIEW-ONLY ACCESS)
 --------------------------------------------------------
-Canva Brand Logo Suite (Circle, Combined, Banner):
-  https://canva.link/g6cdy8d9xmyr28j
+Canva Brand Logo Suite (Circle, Combined, Banner - Public View, No Sign-In Required):
+  https://canva.link/avxvl9yf1f421us
 
 Figma Design System & Responsive UI/UX Mockups:
   https://www.figma.com/design/jDWGjMOU6j7O6rtpZgRGX8/TrustBid-%E2%80%94-Design-System---DApp-UI-UX-Mockups?node-id=0-1&t=5yspNWiZPWJ6sotI-1
