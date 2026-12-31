@@ -8,7 +8,7 @@ import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
  * @title AuctionHouse
  * @notice TrustBid Decentralized Auction Protocol with Commit-Reveal Bidding,
  *         ETH Escrow & Staking, Automatic Settlement, and Pull-Payment Refunds.
- *  */
+ */
 contract AuctionHouse is ReentrancyGuard {
     enum AuctionStatus {
         ACTIVE,
@@ -51,6 +51,17 @@ contract AuctionHouse is ReentrancyGuard {
     mapping(uint256 => mapping(address => BidCommitment)) public commitments;
     mapping(uint256 => mapping(address => uint256)) public pendingReturns;
 
+    error InvalidNFTAddress();
+    error InvalidStartingPrice();
+    error InvalidMinDeposit();
+    error InvalidCommitDuration();
+    error InvalidRevealDuration();
+    error EmptyMetadataCID();
+    error NFTAlreadyInEscrow();
+    error NotNFTOwner();
+    error NFTNotApproved();
+    error EscrowTransferFailed();
+
     event AuctionCreated(
         uint256 indexed auctionId,
         address indexed seller,
@@ -71,6 +82,14 @@ contract AuctionHouse is ReentrancyGuard {
 
     /**
      * @notice Create an auction and transfer AssetNFT into contract escrow.
+     * @param nftAddress Address of the deployed ERC-721 contract.
+     * @param tokenId ID of the NFT to escrow.
+     * @param startingPrice Minimum valid bid price (must be > 0).
+     * @param minDeposit Minimum commit deposit in wei (must be > 0).
+     * @param commitDuration Commit phase duration in seconds (must be > 0).
+     * @param revealDuration Reveal phase duration in seconds (must be > 0).
+     * @param metadataCID Non-empty IPFS metadata CID for the auction item.
+     * @return auctionId The unique 1-based ID assigned to the created auction.
      */
     function createAuction(
         address nftAddress,
@@ -80,9 +99,73 @@ contract AuctionHouse is ReentrancyGuard {
         uint256 commitDuration,
         uint256 revealDuration,
         string calldata metadataCID
-    ) external returns (uint256) {
-        // Pending: Validate inputs, transferFrom NFT to address(this), store Auction, emit AuctionCreated
-        revert("Not implemented yet");
+    ) external nonReentrant returns (uint256 auctionId) {
+        if (nftAddress == address(0) || nftAddress.code.length == 0) {
+            revert InvalidNFTAddress();
+        }
+        if (startingPrice == 0) {
+            revert InvalidStartingPrice();
+        }
+        if (minDeposit == 0) {
+            revert InvalidMinDeposit();
+        }
+        if (commitDuration == 0) {
+            revert InvalidCommitDuration();
+        }
+        if (revealDuration == 0) {
+            revert InvalidRevealDuration();
+        }
+        if (!_hasNonWhitespace(bytes(metadataCID))) {
+            revert EmptyMetadataCID();
+        }
+
+        IERC721 nft = IERC721(nftAddress);
+        address currentOwner = nft.ownerOf(tokenId);
+        if (currentOwner == address(this)) {
+            revert NFTAlreadyInEscrow();
+        }
+        if (currentOwner != msg.sender) {
+            revert NotNFTOwner();
+        }
+        if (nft.getApproved(tokenId) != address(this) && !nft.isApprovedForAll(msg.sender, address(this))) {
+            revert NFTNotApproved();
+        }
+
+        uint256 commitDeadline = block.timestamp + commitDuration;
+        uint256 revealDeadline = commitDeadline + revealDuration;
+
+        // Transfer NFT into escrow and verify custody before persisting state.
+        nft.transferFrom(msg.sender, address(this), tokenId);
+        if (nft.ownerOf(tokenId) != address(this)) {
+            revert EscrowTransferFailed();
+        }
+
+        auctionId = ++nextAuctionId;
+        auctions[auctionId] = Auction({
+            auctionId: auctionId,
+            seller: msg.sender,
+            nftAddress: nftAddress,
+            tokenId: tokenId,
+            metadataCID: metadataCID,
+            startingPrice: startingPrice,
+            minDeposit: minDeposit,
+            commitDeadline: commitDeadline,
+            revealDeadline: revealDeadline,
+            highestBidder: address(0),
+            highestBid: 0,
+            status: AuctionStatus.ACTIVE
+        });
+
+        emit AuctionCreated(
+            auctionId,
+            msg.sender,
+            nftAddress,
+            tokenId,
+            startingPrice,
+            commitDeadline,
+            revealDeadline,
+            metadataCID
+        );
     }
 
     /**
@@ -142,5 +225,22 @@ contract AuctionHouse is ReentrancyGuard {
     function withdrawRefund(uint256 auctionId) external nonReentrant {
         // Pending: Zero pendingReturns[auctionId][msg.sender] before ETH transfer
         revert("Not implemented yet");
+    }
+
+    /**
+     * @dev Checks that a UTF-8 byte sequence contains at least one non-whitespace ASCII character.
+     */
+    function _hasNonWhitespace(bytes calldata data) private pure returns (bool) {
+        uint256 len = data.length;
+        for (uint256 i = 0; i < len; ) {
+            bytes1 b = data[i];
+            if (b != 0x20 && b != 0x09 && b != 0x0A && b != 0x0D) {
+                return true;
+            }
+            unchecked {
+                ++i;
+            }
+        }
+        return false;
     }
 }
