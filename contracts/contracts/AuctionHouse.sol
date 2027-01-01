@@ -80,9 +80,75 @@ contract AuctionHouse is ReentrancyGuard {
         uint256 commitDuration,
         uint256 revealDuration,
         string calldata metadataCID
-    ) external returns (uint256) {
-        // Pending: Validate inputs, transferFrom NFT to address(this), store Auction, emit AuctionCreated
-        revert("Not implemented yet");
+    ) external nonReentrant returns (uint256) {
+        require(nftAddress != address(0), "Invalid NFT address");
+        require(nftAddress.code.length > 0, "NFT address has no code");
+        require(startingPrice > 0, "Starting price must be greater than zero");
+        require(minDeposit > 0, "Minimum deposit must be greater than zero");
+        require(commitDuration > 0, "Commit duration must be greater than zero");
+        require(revealDuration > 0, "Reveal duration must be greater than zero");
+        require(_hasNonWhitespace(bytes(metadataCID)), "Metadata CID is required");
+
+        IERC721 nft = IERC721(nftAddress);
+
+        // The seller must own the token. Once listed, the token is held by this contract,
+        // so a token that is already in escrow can never be listed a second time.
+        require(nft.ownerOf(tokenId) == msg.sender, "Caller is not the token owner");
+        require(
+            nft.getApproved(tokenId) == address(this) || nft.isApprovedForAll(msg.sender, address(this)),
+            "AuctionHouse is not approved to transfer the token"
+        );
+
+        uint256 auctionId = nextAuctionId;
+        nextAuctionId = auctionId + 1;
+
+        uint256 commitDeadline = block.timestamp + commitDuration;
+        uint256 revealDeadline = commitDeadline + revealDuration;
+
+        auctions[auctionId] = Auction({
+            auctionId: auctionId,
+            seller: msg.sender,
+            nftAddress: nftAddress,
+            tokenId: tokenId,
+            metadataCID: metadataCID,
+            startingPrice: startingPrice,
+            minDeposit: minDeposit,
+            commitDeadline: commitDeadline,
+            revealDeadline: revealDeadline,
+            highestBidder: address(0),
+            highestBid: 0,
+            status: AuctionStatus.ACTIVE
+        });
+
+        nft.transferFrom(msg.sender, address(this), tokenId);
+        // A token contract that silently ignores transferFrom must not leave a listed auction.
+        require(nft.ownerOf(tokenId) == address(this), "NFT escrow transfer failed");
+
+        emit AuctionCreated(
+            auctionId,
+            msg.sender,
+            nftAddress,
+            tokenId,
+            startingPrice,
+            commitDeadline,
+            revealDeadline,
+            metadataCID
+        );
+
+        return auctionId;
+    }
+
+    /**
+     * @dev True when the string holds at least one non-whitespace byte.
+     */
+    function _hasNonWhitespace(bytes memory data) private pure returns (bool) {
+        for (uint256 i = 0; i < data.length; i++) {
+            bytes1 char = data[i];
+            if (char != 0x20 && char != 0x09 && char != 0x0a && char != 0x0d) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
