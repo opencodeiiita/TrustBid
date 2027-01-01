@@ -24,6 +24,14 @@ contract AuctionHouse is ReentrancyGuard {
         SETTLED
     }
 
+    error InvalidNFTContract();
+    error ZeroStartingPrice();
+    error ZeroMinDeposit();
+    error ZeroDuration();
+    error EmptyMetadataCID();
+    error NotTokenOwner();
+    error EscrowFailed();
+
     struct Auction {
         uint256 auctionId;
         address seller;
@@ -71,6 +79,8 @@ contract AuctionHouse is ReentrancyGuard {
 
     /**
      * @notice Create an auction and transfer AssetNFT into contract escrow.
+     * @dev The seller must approve this contract first; `transferFrom` reverts otherwise.
+     *      A token already in escrow is owned by this contract, so it cannot be listed twice.
      */
     function createAuction(
         address nftAddress,
@@ -80,9 +90,56 @@ contract AuctionHouse is ReentrancyGuard {
         uint256 commitDuration,
         uint256 revealDuration,
         string calldata metadataCID
-    ) external returns (uint256) {
-        // Pending: Validate inputs, transferFrom NFT to address(this), store Auction, emit AuctionCreated
-        revert("Not implemented yet");
+    ) external nonReentrant returns (uint256 auctionId) {
+        if (nftAddress.code.length == 0) revert InvalidNFTContract();
+        if (startingPrice == 0) revert ZeroStartingPrice();
+        if (minDeposit == 0) revert ZeroMinDeposit();
+        if (commitDuration == 0 || revealDuration == 0) revert ZeroDuration();
+        if (!_hasNonWhitespace(bytes(metadataCID))) revert EmptyMetadataCID();
+        if (IERC721(nftAddress).ownerOf(tokenId) != msg.sender) revert NotTokenOwner();
+
+        auctionId = nextAuctionId++;
+
+        // highestBidder and highestBid stay zero, and status is ACTIVE (the zero value).
+        Auction storage a = auctions[auctionId];
+        a.auctionId = auctionId;
+        a.seller = msg.sender;
+        a.nftAddress = nftAddress;
+        a.tokenId = tokenId;
+        a.metadataCID = metadataCID;
+        a.startingPrice = startingPrice;
+        a.minDeposit = minDeposit;
+        a.commitDeadline = block.timestamp + commitDuration;
+        a.revealDeadline = a.commitDeadline + revealDuration;
+
+        // The external call comes after the state writes; a revert here undoes all of them.
+        IERC721(nftAddress).transferFrom(msg.sender, address(this), tokenId);
+        if (IERC721(nftAddress).ownerOf(tokenId) != address(this)) revert EscrowFailed();
+
+        _emitAuctionCreated(a);
+    }
+
+    /// @dev Reads from storage to keep `createAuction` within the EVM stack limit.
+    function _emitAuctionCreated(Auction storage a) private {
+        emit AuctionCreated(
+            a.auctionId,
+            a.seller,
+            a.nftAddress,
+            a.tokenId,
+            a.startingPrice,
+            a.commitDeadline,
+            a.revealDeadline,
+            a.metadataCID
+        );
+    }
+
+    /// @dev True if the string has a character other than space, tab, line feed or carriage return.
+    function _hasNonWhitespace(bytes calldata data) private pure returns (bool) {
+        for (uint256 i; i < data.length; ++i) {
+            bytes1 c = data[i];
+            if (c != 0x20 && c != 0x09 && c != 0x0A && c != 0x0D) return true;
+        }
+        return false;
     }
 
     /**
