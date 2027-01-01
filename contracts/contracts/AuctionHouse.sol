@@ -69,8 +69,18 @@ contract AuctionHouse is ReentrancyGuard {
     event DepositRefunded(uint256 indexed auctionId, address indexed bidder, uint256 amount);
     event DepositSlashed(uint256 indexed auctionId, address indexed bidder, uint256 amount);
 
+    error InvalidNFTAddress();
+    error InvalidAuctionPrice();
+    error InvalidAuctionDuration();
+    error EmptyMetadataCID();
+    error NotTokenOwner();
+    error NFTNotApproved();
+    error NFTNotEscrowed();
+
     /**
      * @notice Create an auction and transfer AssetNFT into contract escrow.
+     * @dev Only the current owner can list a token; escrow prevents a second listing.
+     *      A failed transfer or failed custody check reverts the entire creation.
      */
     function createAuction(
         address nftAddress,
@@ -80,9 +90,60 @@ contract AuctionHouse is ReentrancyGuard {
         uint256 commitDuration,
         uint256 revealDuration,
         string calldata metadataCID
-    ) external returns (uint256) {
-        // Pending: Validate inputs, transferFrom NFT to address(this), store Auction, emit AuctionCreated
-        revert("Not implemented yet");
+    ) external nonReentrant returns (uint256 auctionId) {
+        if (nftAddress.code.length == 0) revert InvalidNFTAddress();
+        if (startingPrice == 0 || minDeposit == 0) revert InvalidAuctionPrice();
+        if (commitDuration == 0 || revealDuration == 0) revert InvalidAuctionDuration();
+        if (!_hasNonWhitespace(bytes(metadataCID))) revert EmptyMetadataCID();
+
+        IERC721 nft = IERC721(nftAddress);
+        if (nft.ownerOf(tokenId) != msg.sender) revert NotTokenOwner();
+        if (
+            nft.getApproved(tokenId) != address(this) &&
+            !nft.isApprovedForAll(msg.sender, address(this))
+        ) revert NFTNotApproved();
+
+        uint256 commitDeadline = block.timestamp + commitDuration;
+        uint256 revealDeadline = commitDeadline + revealDuration;
+
+        // transferFrom deliberately avoids a receiver callback on the escrow.
+        // A standard ERC-721 cannot be re-listed by its former owner once held here.
+        nft.transferFrom(msg.sender, address(this), tokenId);
+        if (nft.ownerOf(tokenId) != address(this)) revert NFTNotEscrowed();
+
+        auctionId = nextAuctionId++;
+        Auction storage a = auctions[auctionId];
+        a.auctionId = auctionId;
+        a.seller = msg.sender;
+        a.nftAddress = nftAddress;
+        a.tokenId = tokenId;
+        a.metadataCID = metadataCID;
+        a.startingPrice = startingPrice;
+        a.minDeposit = minDeposit;
+        a.commitDeadline = commitDeadline;
+        a.revealDeadline = revealDeadline;
+        // New records have a zero highest bid/bidder and ACTIVE (enum value zero).
+        a.status = AuctionStatus.ACTIVE;
+
+        emit AuctionCreated(
+            auctionId,
+            msg.sender,
+            nftAddress,
+            tokenId,
+            startingPrice,
+            commitDeadline,
+            revealDeadline,
+            metadataCID
+        );
+    }
+
+    function _hasNonWhitespace(bytes calldata value) private pure returns (bool) {
+        for (uint256 i; i < value.length; ++i) {
+            bytes1 b = value[i];
+            // ASCII space and horizontal/vertical tab, LF, FF, CR.
+            if (b != 0x20 && (b < 0x09 || b > 0x0d)) return true;
+        }
+        return false;
     }
 
     /**
