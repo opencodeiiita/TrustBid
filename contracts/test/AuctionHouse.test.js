@@ -1,6 +1,8 @@
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
 const { loadFixture, time } = require("@nomicfoundation/hardhat-network-helpers");
+const fs = require("fs");
+const path = require("path");
 
 describe("AuctionHouse Security & Lifecycle", function () {
   const PRICE = ethers.parseEther("1");
@@ -376,7 +378,7 @@ describe("AuctionHouse Security & Lifecycle", function () {
     });
   });
 
-  // Pending: Add full tests for commit/reveal, settlement, deposit slashing,
+  // Pending: Add full tests for reveal, settlement, deposit slashing,
   // zero-bid fallback and double-withdraw protection in their respective issues.
 });
 
@@ -468,5 +470,212 @@ describe("AuctionHouse phase and read getters", function () {
     const { house } = await loadFixture(phaseFixture);
     await expect(house.markSettledForTest(0n)).to.be.revertedWith("Auction does not exist");
     await expect(house.getPhase(0n)).to.be.revertedWith("Auction does not exist");
+  });
+});
+
+describe("AuctionHouse commit phase", function () {
+  const DEPOSIT = ethers.parseEther("0.1");
+  const HASH = ethers.id("sealed-bid-one");
+  const OTHER_HASH = ethers.id("sealed-bid-two");
+  const COMMIT_DURATION = 3600n;
+  const REVEAL_DURATION = 1800n;
+
+  async function commitFixture() {
+    const [seller, alice, bob] = await ethers.getSigners();
+    const house = await ethers.deployContract("AuctionPhaseHarness");
+    const nft = await ethers.deployContract("AssetNFT");
+    await Promise.all([house.waitForDeployment(), nft.waitForDeployment()]);
+    const houseAddress = await house.getAddress();
+    const nftAddress = await nft.getAddress();
+
+    // Two auctions, IDs 0 and 1, holding NFT tokens 1 and 2.
+    for (const tokenId of [1n, 2n]) {
+      await nft.mintAsset(seller.address, "ipfs://commit-test");
+      await nft.approve(houseAddress, tokenId);
+      await house.createAuction(
+        nftAddress, tokenId, ethers.parseEther("1"), DEPOSIT,
+        COMMIT_DURATION, REVEAL_DURATION, "ipfs://commit-test"
+      );
+    }
+
+    const commit = (signer, { id = 0n, hash = HASH, value = DEPOSIT } = {}, extra = {}) =>
+      house.connect(signer).commitBid(id, hash, { value, ...extra });
+    const balance = () => ethers.provider.getBalance(houseAddress);
+
+    return { house, nft, seller, alice, bob, houseAddress, commit, balance };
+  }
+
+  async function expectRecord(house, id, bidder, hash, deposit) {
+    const bid = await house.commitments(id, bidder.address);
+    expect(bid.commitment).to.equal(hash);
+    expect(bid.deposit).to.equal(deposit);
+    expect(bid.revealed).to.equal(false);
+    expect(bid.revealedBid).to.equal(0n);
+  }
+
+  describe("successful commitments", function () {
+    it("records a commitment on auction 0 with exactly the minimum deposit", async function () {
+      const { house, alice, commit, balance } = await loadFixture(commitFixture);
+      await expect(commit(alice)).to.emit(house, "BidCommitted")
+        .withArgs(0n, alice.address, HASH, DEPOSIT);
+      await expectRecord(house, 0n, alice, HASH, DEPOSIT);
+      expect(await balance()).to.equal(DEPOSIT);
+    });
+
+    it("records a larger deposit to the Wei and sends no ETH elsewhere", async function () {
+      const { house, seller, alice, houseAddress, commit } = await loadFixture(commitFixture);
+      const value = DEPOSIT + 123456789012345n;
+      const tx = commit(alice, { value });
+      await expect(tx).to.emit(house, "BidCommitted").withArgs(0n, alice.address, HASH, value);
+      await expect(tx).to.changeEtherBalances([alice, house, seller], [-value, value, 0n]);
+      await expectRecord(house, 0n, alice, HASH, value);
+      expect(await ethers.provider.getBalance(houseAddress)).to.equal(value);
+    });
+
+    it("keeps records independent across bidders and auctions", async function () {
+      const { house, alice, bob, commit, balance } = await loadFixture(commitFixture);
+      await commit(alice);
+      // The same hash from another bidder is allowed: uniqueness is per auction and bidder.
+      await commit(bob, { value: DEPOSIT * 2n });
+      await commit(alice, { id: 1n, hash: OTHER_HASH, value: DEPOSIT * 3n });
+
+      await expectRecord(house, 0n, alice, HASH, DEPOSIT);
+      await expectRecord(house, 0n, bob, HASH, DEPOSIT * 2n);
+      await expectRecord(house, 1n, alice, OTHER_HASH, DEPOSIT * 3n);
+      await expectRecord(house, 1n, bob, ethers.ZeroHash, 0n);
+      expect(await balance()).to.equal(DEPOSIT * 6n);
+    });
+
+    it("leaves auction state, pending returns and NFT escrow untouched", async function () {
+      const { house, nft, seller, alice, houseAddress, commit } = await loadFixture(commitFixture);
+      const before = await house.auctions(0n);
+      await commit(alice);
+
+      expect(await house.auctions(0n)).to.deep.equal(before);
+      expect(await house.getAuctionCount()).to.equal(2n);
+      expect(await house.pendingReturns(0n, alice.address)).to.equal(0n);
+      expect(await house.pendingReturns(0n, seller.address)).to.equal(0n);
+      expect(await nft.ownerOf(1n)).to.equal(houseAddress);
+      expect(await nft.ownerOf(2n)).to.equal(houseAddress);
+    });
+  });
+
+  describe("invalid input and phase", function () {
+    async function expectRejected(context, tx, error) {
+      const { house, alice, balance } = context;
+      await expect(tx).to.be.revertedWithCustomError(house, error);
+      await expectRecord(house, 0n, alice, ethers.ZeroHash, 0n);
+      expect(await balance()).to.equal(0n);
+    }
+
+    it("rejects auctions that do not exist", async function () {
+      const { alice, commit, balance } = await loadFixture(commitFixture);
+      for (const id of [2n, ethers.MaxUint256]) {
+        await expect(commit(alice, { id })).to.be.revertedWith("Auction does not exist");
+      }
+      expect(await balance()).to.equal(0n);
+    });
+
+    it("rejects the zero commitment", async function () {
+      const context = await loadFixture(commitFixture);
+      await expectRejected(context, context.commit(context.alice, { hash: ethers.ZeroHash }), "EmptyCommitment");
+    });
+
+    for (const [name, value] of [
+      ["no deposit", 0n],
+      ["half the minimum", DEPOSIT / 2n],
+      ["1 Wei under the minimum", DEPOSIT - 1n],
+    ]) {
+      it("rejects " + name, async function () {
+        const context = await loadFixture(commitFixture);
+        await expectRejected(context, context.commit(context.alice, { value }), "DepositTooLow");
+      });
+    }
+
+    it("never overwrites a commitment, with the same or a different hash", async function () {
+      const { house, alice, commit, balance } = await loadFixture(commitFixture);
+      await commit(alice);
+      for (const hash of [HASH, OTHER_HASH]) {
+        await expect(commit(alice, { hash, value: DEPOSIT * 5n }))
+          .to.be.revertedWithCustomError(house, "AlreadyCommitted");
+      }
+      await expectRecord(house, 0n, alice, HASH, DEPOSIT);
+      expect(await balance()).to.equal(DEPOSIT);
+    });
+
+    it("accepts a commitment mined one second before the deadline", async function () {
+      const { house, alice, commit } = await loadFixture(commitFixture);
+      const { commitDeadline } = await house.auctions(0n);
+      await time.setNextBlockTimestamp(commitDeadline - 1n);
+      await (await commit(alice)).wait();
+      expect(BigInt((await ethers.provider.getBlock("latest")).timestamp)).to.equal(commitDeadline - 1n);
+      await expectRecord(house, 0n, alice, HASH, DEPOSIT);
+    });
+
+    it("rejects a commitment mined exactly at the deadline", async function () {
+      const context = await loadFixture(commitFixture);
+      const { house, alice, commit } = context;
+      const { commitDeadline } = await house.auctions(0n);
+      await time.setNextBlockTimestamp(commitDeadline);
+      // A fixed gas limit skips estimation, so the transaction itself is mined at the deadline.
+      await expectRejected(context, commit(alice, {}, { gasLimit: 200000n }), "CommitPhaseClosed");
+      expect(BigInt((await ethers.provider.getBlock("latest")).timestamp)).to.equal(commitDeadline);
+    });
+
+    for (const [name, deadline] of [["REVEAL", "commitDeadline"], ["ENDED", "revealDeadline"]]) {
+      it("rejects commitments during " + name, async function () {
+        const context = await loadFixture(commitFixture);
+        await time.increaseTo((await context.house.auctions(0n))[deadline]);
+        await expectRejected(context, context.commit(context.alice), "CommitPhaseClosed");
+      });
+    }
+
+    it("rejects commitments once SETTLED", async function () {
+      const context = await loadFixture(commitFixture);
+      await context.house.markSettledForTest(0n);
+      await expectRejected(context, context.commit(context.alice), "CommitPhaseClosed");
+    });
+
+    for (const [name, status] of [["CANCELLED", 2], ["DISPUTED", 3]]) {
+      it("rejects commitments on a " + name + " auction during its commit window", async function () {
+        const context = await loadFixture(commitFixture);
+        await context.house.setStatusForTest(0n, status);
+        await expectRejected(context, context.commit(context.alice), "AuctionNotActive");
+      });
+    }
+  });
+
+  it("does not let the test harness set a status on a nonexistent auction", async function () {
+    const { house } = await loadFixture(commitFixture);
+    await expect(house.setStatusForTest(2n, 2)).to.be.revertedWith("Auction does not exist");
+  });
+
+  describe("sealed bids and gas", function () {
+    it("sends only the auction ID and hash, compatible with the existing hash format", async function () {
+      const { house, alice, commit } = await loadFixture(commitFixture);
+      const bidAmount = ethers.parseEther("2.5");
+      const secret = "dummy-test-passphrase";
+      const types = ["uint256", "string", "address"];
+      const hash = ethers.solidityPackedKeccak256(types, [bidAmount, secret, alice.address]);
+      const verifier = await ethers.deployContract("CommitmentHashVerifier");
+      expect(await verifier.computeCommitment(bidAmount, secret, alice.address)).to.equal(hash);
+
+      // The frontend helper needs the frontend dependencies, which the contracts CI job skips.
+      if (fs.existsSync(path.resolve(__dirname, "../../frontend/node_modules/ethers"))) {
+        const { computeBidCommitment } = await import("../../frontend/src/services/contractService.js");
+        expect(computeBidCommitment(bidAmount, secret, alice.address)).to.equal(hash);
+      }
+
+      const tx = await commit(alice, { hash });
+      expect(tx.data).to.equal(house.interface.encodeFunctionData("commitBid", [0n, hash]));
+      await expectRecord(house, 0n, alice, hash, DEPOSIT);
+    });
+
+    it("reports commitBid gas for the first and second bidder", async function () {
+      const { alice, bob, commit } = await loadFixture(commitFixture);
+      const first = await (await commit(alice)).wait();
+      const second = await (await commit(bob, { hash: OTHER_HASH })).wait();
+      console.log(`      commitBid gas: first bidder ${first.gasUsed}, second bidder ${second.gasUsed}`);
+    });
   });
 });

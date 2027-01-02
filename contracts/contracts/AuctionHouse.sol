@@ -78,6 +78,11 @@ contract AuctionHouse is ReentrancyGuard {
     error NotNFTOwner();
     error NFTNotApproved();
     error NFTEscrowFailed();
+    error CommitPhaseClosed();
+    error AuctionNotActive();
+    error EmptyCommitment();
+    error DepositTooLow();
+    error AlreadyCommitted();
 
     /**
      * @notice Create an auction and transfer AssetNFT into contract escrow.
@@ -163,10 +168,28 @@ contract AuctionHouse is ReentrancyGuard {
 
     /**
      * @notice Submit hidden bid commitment keccak256(bidAmount, secret, msg.sender) with deposit.
+     * @dev One commitment per bidder per auction, during the COMMIT phase of an ACTIVE auction.
+     *      The hash is not checked here; that happens at reveal. The ETH stays in this contract.
+     * @param auctionId Zero-based auction ID.
+     * @param commitment Non-zero hash of the sealed bid.
      */
     function commitBid(uint256 auctionId, bytes32 commitment) external payable {
-        // Pending: Enforce Phase.COMMIT, msg.value >= minDeposit, single commit per bidder
-        revert("Not implemented yet");
+        // getPhase also rejects auctions that do not exist.
+        if (getPhase(auctionId) != Phase.COMMIT) revert CommitPhaseClosed();
+        Auction storage a = auctions[auctionId];
+        if (a.status != AuctionStatus.ACTIVE) revert AuctionNotActive();
+        if (commitment == bytes32(0)) revert EmptyCommitment();
+        // minDeposit is never zero, so this also rejects a commitment without ETH.
+        if (msg.value < a.minDeposit) revert DepositTooLow();
+
+        BidCommitment storage bid = commitments[auctionId][msg.sender];
+        if (bid.commitment != bytes32(0)) revert AlreadyCommitted();
+
+        // revealed and revealedBid keep their zero defaults.
+        bid.commitment = commitment;
+        bid.deposit = msg.value;
+
+        emit BidCommitted(auctionId, msg.sender, commitment, msg.value);
     }
 
     /**
