@@ -1,10 +1,16 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ethers } from "ethers";
 import PhaseBadge from "../components/PhaseBadge";
 import CountdownTimer from "../components/CountdownTimer";
 import EventTimeline from "../components/EventTimeline";
 import { MOCK_AUCTIONS, SESSION_START_SECONDS } from "../data/mockAuctions";
+import {
+  createReadOnlyAuctionContract,
+  fetchSingleLiveAuction,
+  readBlockchainConfig,
+} from "../services/auctionIndexerService";
+import { createIpfsMetadataClient } from "../services/ipfsService";
 import {
   computeBidCommitment,
   validateBidAmount,
@@ -1277,8 +1283,154 @@ function AuctionDetailContent({ auction }) {
   );
 }
 
+function LiveAuctionDetail({ id }) {
+  const [auction, setAuction] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [failedImage, setFailedImage] = useState(false);
+
+  const config = useMemo(() => readBlockchainConfig(import.meta.env), []);
+  const ipfsClient = useMemo(
+    () => (config.ok ? createIpfsMetadataClient({ gateway: config.ipfsGateway }) : null),
+    [config]
+  );
+
+  useEffect(() => {
+    let active = true;
+    let provider;
+
+    async function load() {
+      if (!config.ok) {
+        if (active) {
+          setError(config.error);
+          setLoading(false);
+        }
+        return;
+      }
+      if (!/^\d+$/.test(String(id ?? ""))) {
+        if (active) {
+          setError(`Invalid live auction ID: ${id || "unknown"}.`);
+          setLoading(false);
+        }
+        return;
+      }
+
+      setLoading(true);
+      setError(null);
+      try {
+        const result = await createReadOnlyAuctionContract(config);
+        provider = result.provider;
+        const record = await fetchSingleLiveAuction(result.contract, ipfsClient, BigInt(id));
+        if (active) {
+          setAuction(record);
+        }
+      } catch (err) {
+        if (active) {
+          setError(err?.message || "Failed to load live auction details.");
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    }
+
+    load();
+    return () => {
+      active = false;
+      provider?.destroy();
+    };
+  }, [config, ipfsClient, id]);
+
+  if (loading) {
+    return (
+      <section className="panel invalid-auction" role="status">
+        <h1>Loading live auction #{id}...</h1>
+        <p>Reading on-chain data from AuctionHouse.</p>
+      </section>
+    );
+  }
+
+  if (error || !auction) {
+    return (
+      <section className="panel invalid-auction" role="alert">
+        <h1>Live Auction Unavailable</h1>
+        <p>{error || `No on-chain auction found for ID ${id}.`}</p>
+        <div className="invalid-auction__links">
+          <Link to="/" className="btn-primary">
+            Back to Explore Auctions
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  const deadline =
+    auction.phase === "COMMIT"
+      ? auction.commitDeadline
+      : auction.phase === "REVEAL"
+        ? auction.revealDeadline
+        : 0;
+
+  return (
+    <section className="panel" aria-labelledby="live-auction-heading">
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "12px", marginBottom: "16px" }}>
+        <div>
+          <p style={{ margin: "0 0 6px", color: "var(--muted)", fontSize: "0.875rem" }}>
+            Read-only live auction preview (bidding actions coming in later issues)
+          </p>
+          <h1 id="live-auction-heading" style={{ margin: 0 }}>{auction.title}</h1>
+        </div>
+        <PhaseBadge phase={auction.phase} />
+      </div>
+
+      {auction.image && !failedImage ? (
+        <img
+          src={auction.image}
+          alt={auction.imageAlt}
+          style={{ width: "100%", maxHeight: "360px", objectFit: "cover", borderRadius: "10px", marginBottom: "16px" }}
+          onError={() => setFailedImage(true)}
+        />
+      ) : null}
+
+      {auction.description ? <p>{auction.description}</p> : null}
+
+      <dl className="auction-card-meta" style={{ maxWidth: "560px" }}>
+        <div className="auction-card-row"><dt>Auction ID</dt><dd>#{auction.auctionId}</dd></div>
+        <div className="auction-card-row"><dt>NFT Token ID</dt><dd>#{auction.tokenId}</dd></div>
+        <div className="auction-card-row"><dt>Seller</dt><dd className="auction-card-mono">{auction.seller}</dd></div>
+        <div className="auction-card-row"><dt>Metadata CID</dt><dd className="auction-card-mono">{auction.metadataCID}</dd></div>
+        <div className="auction-card-row"><dt>Starting Price</dt><dd>{auction.startPrice}</dd></div>
+        <div className="auction-card-row"><dt>Minimum Deposit</dt><dd>{auction.minDeposit}</dd></div>
+        <div className="auction-card-row"><dt>Contract Status</dt><dd>{auction.status}</dd></div>
+      </dl>
+
+      {deadline > 0 && !auction.isDisputed ? (
+        <div style={{ marginTop: "16px" }}>
+          <CountdownTimer
+            deadline={deadline}
+            label={auction.phase === "COMMIT" ? "Commit ends in" : "Reveal ends in"}
+          />
+        </div>
+      ) : null}
+
+      <div style={{ marginTop: "20px" }}>
+        <Link to="/" className="btn-secondary">
+          Back to Explore Auctions
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 export default function AuctionDetailPage() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+
+  if (searchParams.get("live") === "1") {
+    return <LiveAuctionDetail key={`live-${id}`} id={id} />;
+  }
+
   const numericId = Number(id);
   const auction =
     Number.isInteger(numericId) && numericId > 0 ? MOCK_AUCTION_DETAILS[numericId] : null;

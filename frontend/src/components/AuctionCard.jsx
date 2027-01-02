@@ -17,7 +17,10 @@ const PHASE_CONFIG = {
     expiredText: "Reveal deadline expired",
     badgeColor: "light-dark(#854000, #fbbf24)",
   },
-  ENDED: { badgeColor: "light-dark(#475569, #cbd5e1)" },
+  ENDED: {
+    statusText: "Auction ended",
+    badgeColor: "light-dark(#475569, #cbd5e1)",
+  },
   SETTLED: {
     statusText: "Auction settled",
     badgeColor: "light-dark(#06603e, #6ee7a8)",
@@ -29,13 +32,13 @@ const PHASE_CONFIG = {
 };
 
 /**
- * AuctionCard displays one mock auction with its photo, badge, metadata,
- * active phase countdown (or terminal status), and link to /auction/:id.
+ * AuctionCard displays one auction (live on-chain or preview) with its photo,
+ * badge, identifiers, active phase countdown (or terminal status), and link to /auction/:id.
  */
-export default function AuctionCard({ auction }) {
+export default function AuctionCard({ auction, onDeadlineExpired }) {
   const normalizedPhase = String(auction.phase ?? "").trim().toUpperCase();
   const phaseConfig = PHASE_CONFIG[normalizedPhase];
-  const isActivePhase = Boolean(phaseConfig?.deadlineKey);
+  const isActivePhase = Boolean(phaseConfig?.deadlineKey) && !auction.isDisputed;
   const deadline = isActivePhase ? auction[phaseConfig.deadlineKey] : null;
   const hasValidDeadline = isActivePhase && Number.isSafeInteger(deadline) && deadline > 0;
 
@@ -47,13 +50,17 @@ export default function AuctionCard({ auction }) {
   useEffect(() => {
     if (!hasValidDeadline) return undefined;
 
-    // Align expiry checks with whole seconds and window focus/visibility changes
-    // so clock jumps and backgrounded tabs stay consistent with CountdownTimer.
     let timeout;
+    let notified = false;
+
     function checkExpiry() {
       const now = Math.floor(Date.now() / 1000);
       if (now >= deadline) {
         setExpiredDeadline(deadline);
+        if (!notified && typeof onDeadlineExpired === "function") {
+          notified = true;
+          onDeadlineExpired(auction.auctionId ?? auction.id);
+        }
         return;
       }
       setExpiredDeadline(null);
@@ -75,11 +82,15 @@ export default function AuctionCard({ auction }) {
       window.removeEventListener("focus", handleResume);
       document.removeEventListener("visibilitychange", handleResume);
     };
-  }, [hasValidDeadline, deadline]);
+  }, [hasValidDeadline, deadline, onDeadlineExpired, auction.auctionId, auction.id]);
 
   const isExpired = hasValidDeadline && expiredDeadline === deadline;
   const showImage = Boolean(auction.image) && failedSrc !== auction.image;
   const imageAlt = auction.imageAlt || auction.title;
+  const auctionLink = auction.isLive
+    ? `/auction/${auction.id}?live=1`
+    : `/auction/${auction.id}`;
+  const displaySeller = auction.shortSeller || auction.seller;
 
   return (
     <article className="auction-card">
@@ -111,17 +122,27 @@ export default function AuctionCard({ auction }) {
         <h2 className="auction-card-title">{auction.title}</h2>
 
         <dl className="auction-card-meta">
+          {auction.isLive && (
+            <div className="auction-card-row">
+              <dt>Auction ID</dt>
+              <dd>#{auction.auctionId}</dd>
+            </div>
+          )}
           <div className="auction-card-row">
             <dt>NFT token ID</dt>
             <dd>#{auction.tokenId}</dd>
           </div>
           <div className="auction-card-row">
             <dt>Seller</dt>
-            <dd className="auction-card-mono">{auction.seller}</dd>
+            <dd className="auction-card-mono" title={auction.seller}>
+              {displaySeller}
+            </dd>
           </div>
           <div className="auction-card-row">
             <dt>Metadata CID</dt>
-            <dd className="auction-card-mono">{auction.cid}</dd>
+            <dd className="auction-card-mono" title={auction.cid}>
+              {auction.cid}
+            </dd>
           </div>
         </dl>
 
@@ -166,7 +187,7 @@ export default function AuctionCard({ auction }) {
         </div>
 
         <Link
-          to={`/auction/${auction.id}`}
+          to={auctionLink}
           className="btn-primary auction-card-action"
           aria-label={`View Auction: ${auction.title}`}
         >

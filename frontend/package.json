@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test src/services/contractService.test.js"
+    "test": "node --test src/services/contractService.test.js src/services/ipfsService.test.js src/services/auctionIndexerService.test.js"
   },
   "dependencies": {
     "ethers": "^6.17.0",
