@@ -376,7 +376,296 @@ describe("AuctionHouse Security & Lifecycle", function () {
     });
   });
 
-  // Pending: Add full tests for commit/reveal, settlement, deposit slashing,
+  describe("commitBid", function () {
+    const HASH = "0x" + "11".repeat(32);
+    const OTHER_HASH = "0x" + "22".repeat(32);
+    const LARGE_DEPOSIT = 123456789012345678901n;
+
+    async function auctionFixture() {
+      const fixture = await deployFixture();
+      await fixture.approve();
+      await fixture.create();
+      const [, , second] = await ethers.getSigners();
+      const auction = await fixture.house.auctions(0n);
+      return { ...fixture, bidder: fixture.other, second, auction };
+    }
+
+    async function fundedFixture() {
+      const fixture = await auctionFixture();
+      await fixture.house.connect(fixture.bidder).commitBid(0n, HASH, { value: DEPOSIT });
+      return fixture;
+    }
+
+    // Verify a mined failure, including both the attempted slot and any prior bid.
+    async function expectRejected(
+      { house, bidder }, sender, error, { id = 0n, hash = OTHER_HASH, value = DEPOSIT } = {}
+    ) {
+      const snapshot = () => Promise.all([
+        house.commitments(id, sender.address),
+        house.commitments(0n, bidder.address),
+        house.pendingReturns(id, sender.address),
+        house.auctions(id),
+        ethers.provider.getBalance(house),
+      ]);
+      const before = await snapshot();
+      const height = await time.latestBlock();
+      // Explicit gas bypasses estimation so the failing transaction reaches a block.
+      await expect(house.connect(sender).commitBid(id, hash, { value, gasLimit: 250000 }))
+        .to.be.revertedWithCustomError(house, error);
+      const block = await ethers.provider.getBlock(height + 1);
+      expect(block.transactions).to.have.length(1);
+      const receipt = await ethers.provider.getTransactionReceipt(block.transactions[0]);
+      expect(receipt.from).to.equal(sender.address);
+      expect(receipt.status).to.equal(0);
+      expect(receipt.logs).to.be.empty;
+      expect(await snapshot()).to.deep.equal(before);
+      return BigInt(block.timestamp);
+    }
+
+    for (const [label, value] of [
+      ["the exact minimum", DEPOSIT],
+      ["one Wei over the minimum", DEPOSIT + 1n],
+      ["a high-precision overpayment", LARGE_DEPOSIT],
+    ]) {
+      it(`escrows ${label} on auction 0 without changing NFT or auction state`, async function () {
+        const { house, nft, bidder, second, seller, houseAddress, auction } =
+          await loadFixture(auctionFixture);
+        expect(auction.auctionId).to.equal(0n);
+        expect(auction.tokenId).to.equal(1n);
+        expect(auction.highestBidder).to.equal(ethers.ZeroAddress);
+        expect(auction.highestBid).to.equal(0n);
+        expect(auction.status).to.equal(0n);
+
+        const tx = await house.connect(bidder).commitBid(0n, HASH, { value });
+        await expect(tx).to.changeEtherBalances([house, bidder, seller, second], [value, -value, 0n, 0n]);
+        await expect(tx).to.emit(house, "BidCommitted").withArgs(0n, bidder.address, HASH, value);
+        expect((await tx.wait()).logs).to.have.length(1);
+        const record = await house.commitments(0n, bidder.address);
+        expect(record.commitment).to.equal(HASH);
+        expect(record.deposit).to.equal(value);
+        expect(record.revealed).to.equal(false);
+        expect(record.revealedBid).to.equal(0n);
+        expect(await house.auctions(0n)).to.deep.equal(auction);
+        expect(await house.getAuctionCount()).to.equal(1n);
+        expect(await house.pendingReturns(0n, bidder.address)).to.equal(0n);
+        expect(await house.pendingReturns(0n, seller.address)).to.equal(0n);
+        expect(await nft.ownerOf(auction.tokenId)).to.equal(houseAddress);
+      });
+    }
+
+    it("allows the seller to join two bidders with the smallest nonzero hash", async function () {
+      const { house, seller, second } = await loadFixture(fundedFixture);
+      await house.connect(second).commitBid(0n, OTHER_HASH, { value: DEPOSIT });
+      const hash = ethers.toBeHex(1n, 32);
+      await expect(house.connect(seller).commitBid(0n, hash, { value: DEPOSIT }))
+        .to.emit(house, "BidCommitted").withArgs(0n, seller.address, hash, DEPOSIT);
+      expect(await house.commitments(0n, seller.address)).to.deep.equal([hash, DEPOSIT, false, 0n]);
+      expect(await ethers.provider.getBalance(house)).to.equal(3n * DEPOSIT);
+    });
+
+    it("isolates equal hashes, bidders and auction minimums while summing all deposits", async function () {
+      const fixture = await loadFixture(fundedFixture);
+      const { house, bidder, second, nft, seller, create, houseAddress, auction } = fixture;
+      await house.connect(second).commitBid(0n, HASH, { value: LARGE_DEPOSIT });
+      expect(await ethers.provider.getBalance(house)).to.equal(DEPOSIT + LARGE_DEPOSIT);
+
+      await nft.mintAsset(seller.address, CID);
+      await nft.approve(houseAddress, 2n);
+      const minimum = DEPOSIT + 1n;
+      await create({ tokenId: 2n, deposit: minimum });
+      const next = await house.auctions(1n);
+      await expectRejected(fixture, bidder, "InsufficientDeposit", { id: 1n, value: DEPOSIT });
+      await house.connect(bidder).commitBid(1n, OTHER_HASH, { value: minimum });
+
+      expect(await house.commitments(0n, bidder.address)).to.deep.equal([HASH, DEPOSIT, false, 0n]);
+      expect(await house.commitments(0n, second.address)).to.deep.equal([HASH, LARGE_DEPOSIT, false, 0n]);
+      expect(await house.commitments(1n, bidder.address)).to.deep.equal([OTHER_HASH, minimum, false, 0n]);
+      expect(await house.commitments(1n, second.address)).to.deep.equal([ethers.ZeroHash, 0n, false, 0n]);
+      expect(await ethers.provider.getBalance(house)).to.equal(DEPOSIT + LARGE_DEPOSIT + minimum);
+      expect(await house.auctions(0n)).to.deep.equal(auction);
+      expect(await house.auctions(1n)).to.deep.equal(next);
+      expect(await house.pendingReturns(0n, second.address)).to.equal(0n);
+      expect(await house.pendingReturns(1n, bidder.address)).to.equal(0n);
+      expect(await nft.ownerOf(1n)).to.equal(houseAddress);
+      expect(await nft.ownerOf(2n)).to.equal(houseAddress);
+    });
+
+    it("allows the same hash and bidder on a later auction with a one Wei minimum", async function () {
+      const { house, nft, bidder, seller, houseAddress, auction, create } =
+        await loadFixture(fundedFixture);
+      await nft.mintAsset(seller.address, CID);
+      await nft.approve(houseAddress, 2n);
+      await create({ tokenId: 2n, deposit: 1n, commitDuration: COMMIT_DURATION * 2n });
+      await time.setNextBlockTimestamp(auction.commitDeadline);
+      const tx = await house.connect(bidder).commitBid(1n, HASH, { value: 1n });
+      await expect(tx).to.emit(house, "BidCommitted").withArgs(1n, bidder.address, HASH, 1n);
+      expect(await house.getPhase(0n)).to.equal(1n);
+      expect(await house.getPhase(1n)).to.equal(0n);
+      expect(await house.commitments(0n, bidder.address)).to.deep.equal([HASH, DEPOSIT, false, 0n]);
+      expect(await house.commitments(1n, bidder.address)).to.deep.equal([HASH, 1n, false, 0n]);
+      expect(await ethers.provider.getBalance(house)).to.equal(DEPOSIT + 1n);
+    });
+
+    it("rejects ID 0 before creation, even with an empty hash and no deposit", async function () {
+      const { house, other } = await loadFixture(deployFixture);
+      await expectRejected({ house, bidder: other }, other, "AuctionNotFound");
+      await expectRejected({ house, bidder: other }, other, "AuctionNotFound", {
+        hash: ethers.ZeroHash, value: 0n,
+      });
+    });
+
+    for (const [label, error, inputs] of [
+      ["the next uncreated ID", "AuctionNotFound", { id: 1n }],
+      ["MaxUint256", "AuctionNotFound", { id: ethers.MaxUint256 }],
+      ["a zero hash", "InvalidCommitment", { hash: ethers.ZeroHash }],
+      ["zero ETH", "InsufficientDeposit", { value: 0n }],
+      ["half the minimum", "InsufficientDeposit", { value: DEPOSIT / 2n }],
+      ["one Wei below the minimum", "InsufficientDeposit", { value: DEPOSIT - 1n }],
+    ]) {
+      it(`rejects ${label} without changing existing escrow or emitting logs`, async function () {
+        const fixture = await loadFixture(fundedFixture);
+        await expectRejected(fixture, fixture.second, error, inputs);
+      });
+    }
+
+    for (const [label, hash] of [["the same", HASH], ["a different", OTHER_HASH]]) {
+      it(`preserves the original deposit on a repeat bid with ${label} hash`, async function () {
+        const fixture = await loadFixture(fundedFixture);
+        await expectRejected(fixture, fixture.bidder, "AlreadyCommitted", { hash, value: LARGE_DEPOSIT });
+      });
+    }
+
+    it("checks phase before hash, hash before duplicate, and duplicate before deposit", async function () {
+      const fixture = await loadFixture(fundedFixture);
+      const { bidder, auction } = fixture;
+      const empty = { hash: ethers.ZeroHash, value: 0n };
+      await expectRejected(fixture, bidder, "InvalidCommitment", empty);
+      await expectRejected(fixture, bidder, "AlreadyCommitted", { value: 0n });
+      await time.setNextBlockTimestamp(auction.commitDeadline);
+      await expectRejected(fixture, bidder, "NotInCommitPhase", empty);
+    });
+
+    it("accepts a transaction mined exactly one second before commitDeadline", async function () {
+      const { house, bidder, auction } = await loadFixture(auctionFixture);
+      const lastSecond = auction.commitDeadline - 1n;
+      await time.setNextBlockTimestamp(lastSecond);
+      const tx = await house.connect(bidder).commitBid(0n, HASH, { value: DEPOSIT });
+      const block = await (await tx.wait()).getBlock();
+      expect(BigInt(block.timestamp)).to.equal(lastSecond);
+      expect(await house.getPhase(0n)).to.equal(0n);
+      await expect(tx).to.emit(house, "BidCommitted").withArgs(0n, bidder.address, HASH, DEPOSIT);
+    });
+
+    for (const [label, deadline, offset, phase] of [
+      ["at commitDeadline", "commitDeadline", 0n, 1n],
+      ["one second into REVEAL", "commitDeadline", 1n, 1n],
+      ["midway through REVEAL", "commitDeadline", REVEAL_DURATION / 2n, 1n],
+      ["at revealDeadline", "revealDeadline", 0n, 2n],
+      ["100 seconds after ENDED begins", "revealDeadline", 100n, 2n],
+    ]) {
+      it(`rejects a transaction mined ${label}`, async function () {
+        const fixture = await loadFixture(fundedFixture);
+        const target = fixture.auction[deadline] + offset;
+        await time.setNextBlockTimestamp(target);
+        const mined = await expectRejected(fixture, fixture.second, "NotInCommitPhase");
+        expect(mined).to.equal(target);
+        expect(await fixture.house.getPhase(0n)).to.equal(phase);
+      });
+    }
+
+    async function statusFixture() {
+      const [seller, bidder, second] = await ethers.getSigners();
+      const house = await ethers.deployContract("AuctionPhaseHarness");
+      const nft = await ethers.deployContract("AssetNFT");
+      await Promise.all([house.waitForDeployment(), nft.waitForDeployment()]);
+      await nft.mintAsset(seller.address, CID);
+      await nft.approve(await house.getAddress(), 1n);
+      await house.createAuction(
+        await nft.getAddress(), 1n, PRICE, DEPOSIT, COMMIT_DURATION, REVEAL_DURATION, CID
+      );
+      await house.connect(bidder).commitBid(0n, HASH, { value: DEPOSIT });
+      return { house, bidder, second };
+    }
+
+    it("does not let the status harness create a phantom auction", async function () {
+      const { house } = await loadFixture(statusFixture);
+      await expect(house.setStatusForTest(1n, 2n)).to.be.revertedWith("Auction does not exist");
+    });
+
+    for (const [label, status, phase] of [
+      ["CANCELLED", 2n, 0n], ["DISPUTED", 3n, 0n], ["SETTLED", 1n, 3n],
+    ]) {
+      it(`rejects ${label} before commitDeadline and after the reveal window`, async function () {
+        const fixture = await loadFixture(statusFixture);
+        const { house, second } = fixture;
+        await house.setStatusForTest(0n, status);
+        const auction = await house.auctions(0n);
+        expect(auction.status).to.equal(status);
+        expect(await house.getPhase(0n)).to.equal(phase);
+        const mined = await expectRejected(fixture, second, "AuctionNotActive");
+        expect(mined).to.be.lessThan(auction.commitDeadline);
+        await time.setNextBlockTimestamp(auction.revealDeadline);
+        const ended = await expectRejected(fixture, second, "AuctionNotActive");
+        expect(ended).to.equal(auction.revealDeadline);
+      });
+    }
+
+    describe("sealed calldata and frontend hash parity", function () {
+      let computeBidCommitment;
+
+      before(async function () {
+        // Like CommitmentHash.test.js, support CI that only installs contracts dependencies.
+        const frontendEthers = require("path").resolve(__dirname, "../../frontend/node_modules/ethers");
+        if (require("fs").existsSync(frontendEthers)) {
+          ({ computeBidCommitment } = await import("../../frontend/src/services/contractService.js"));
+          expect(computeBidCommitment).to.be.a("function");
+        }
+      });
+
+      for (const [label, amount, secret] of [
+        ["standard bid", ethers.parseEther("1.5"), "local test secret"],
+        ["high-precision Wei", 12345678901234567890123456789n, "precise bid"],
+        ["Unicode secret and sub-reserve bid", 17n, "नीलामी-🔒-α"],
+      ]) {
+        it(`sends only the auction ID and packed hash for ${label}`, async function () {
+          const { house, bidder, second } = await loadFixture(auctionFixture);
+          const verifier = await ethers.deployContract("CommitmentHashVerifier");
+          const hash = await verifier.computeCommitment(amount, secret, bidder.address);
+          expect(await verifier.computeCommitment(amount, secret, second.address)).to.not.equal(hash);
+          for (const address of [bidder.address, bidder.address.toLowerCase()]) {
+            expect(ethers.solidityPackedKeccak256(
+              ["uint256", "string", "address"], [amount, secret, address]
+            )).to.equal(hash);
+            if (computeBidCommitment) expect(computeBidCommitment(amount, secret, address)).to.equal(hash);
+          }
+
+          const tx = await house.connect(bidder).commitBid(0n, hash, { value: DEPOSIT });
+          const selector = ethers.id("commitBid(uint256,bytes32)").slice(0, 10);
+          expect(ethers.dataLength(tx.data)).to.equal(68);
+          expect(tx.data).to.equal(ethers.concat([selector, ethers.toBeHex(0n, 32), hash]));
+          await expect(tx).to.emit(house, "BidCommitted").withArgs(0n, bidder.address, hash, DEPOSIT);
+          expect(await house.commitments(0n, bidder.address)).to.deep.equal([hash, DEPOSIT, false, 0n]);
+        });
+      }
+    });
+
+    it("reports commitBid gas for two distinct bidders on auction 0", async function () {
+      const { house, bidder, second } = await loadFixture(auctionFixture);
+      // Each transaction pays the minimum and supplies 32 nonzero hash bytes.
+      const { version, settings } = require("hardhat").config.solidity.compilers[0];
+      const { evmVersion, optimizer } = settings;
+      console.log(`        Hardhat | solc ${version} | ${evmVersion} | optimizer ${optimizer.enabled} | runs ${optimizer.runs}`);
+      console.log(`        Auction 0 | ${DEPOSIT} Wei each | 32 nonzero hash bytes`);
+      for (const [label, sender, hash] of [["first", bidder, HASH], ["second", second, OTHER_HASH]]) {
+        const tx = await house.connect(sender).commitBid(0n, hash, { value: DEPOSIT });
+        const receipt = await tx.wait();
+        expect(receipt.status).to.equal(1);
+        console.log(`        commitBid | ${label} bidder | gasUsed = ${receipt.gasUsed}`);
+      }
+    });
+  });
+
+  // Pending: Add full tests for reveal, settlement, deposit slashing,
   // zero-bid fallback and double-withdraw protection in their respective issues.
 });
 

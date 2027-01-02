@@ -78,6 +78,12 @@ contract AuctionHouse is ReentrancyGuard {
     error NotNFTOwner();
     error NFTNotApproved();
     error NFTEscrowFailed();
+    error AuctionNotFound();
+    error AuctionNotActive();
+    error NotInCommitPhase();
+    error InvalidCommitment();
+    error AlreadyCommitted();
+    error InsufficientDeposit();
 
     /**
      * @notice Create an auction and transfer AssetNFT into contract escrow.
@@ -162,11 +168,27 @@ contract AuctionHouse is ReentrancyGuard {
     }
 
     /**
-     * @notice Submit hidden bid commitment keccak256(bidAmount, secret, msg.sender) with deposit.
+     * @notice Escrow the full public deposit for a sealed bid.
+     * @dev The bid amount and secret stay off-chain until reveal.
+     * @param auctionId Zero-based auction ID.
+     * @param commitment keccak256(abi.encodePacked(bidAmount, secret, msg.sender)), computed off-chain.
      */
     function commitBid(uint256 auctionId, bytes32 commitment) external payable {
-        // Pending: Enforce Phase.COMMIT, msg.value >= minDeposit, single commit per bidder
-        revert("Not implemented yet");
+        Auction storage a = auctions[auctionId];
+        if (a.seller == address(0)) revert AuctionNotFound();
+        if (a.status != AuctionStatus.ACTIVE) revert AuctionNotActive();
+        // Same COMMIT boundary as getPhase, without re-reading seller and status.
+        if (block.timestamp >= a.commitDeadline) revert NotInCommitPhase();
+        if (commitment == bytes32(0)) revert InvalidCommitment();
+
+        BidCommitment storage c = commitments[auctionId][msg.sender];
+        if (c.commitment != bytes32(0)) revert AlreadyCommitted();
+        if (msg.value < a.minDeposit) revert InsufficientDeposit();
+
+        // A fresh record already has revealed == false and revealedBid == 0.
+        c.commitment = commitment;
+        c.deposit = msg.value;
+        emit BidCommitted(auctionId, msg.sender, commitment, msg.value);
     }
 
     /**
