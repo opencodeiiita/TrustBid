@@ -78,6 +78,12 @@ contract AuctionHouse is ReentrancyGuard {
     error NotNFTOwner();
     error NFTNotApproved();
     error NFTEscrowFailed();
+    error AuctionDoesNotExist();
+    error AuctionNotActive();
+    error NotInCommitPhase();
+    error InvalidCommitment();
+    error CommitmentAlreadySubmitted();
+    error InsufficientDeposit();
 
     /**
      * @notice Create an auction and transfer AssetNFT into contract escrow.
@@ -165,8 +171,21 @@ contract AuctionHouse is ReentrancyGuard {
      * @notice Submit hidden bid commitment keccak256(bidAmount, secret, msg.sender) with deposit.
      */
     function commitBid(uint256 auctionId, bytes32 commitment) external payable {
-        // Pending: Enforce Phase.COMMIT, msg.value >= minDeposit, single commit per bidder
-        revert("Not implemented yet");
+        Auction storage a = auctions[auctionId];
+        if (a.seller == address(0)) revert AuctionDoesNotExist();
+        if (a.status != AuctionStatus.ACTIVE) revert AuctionNotActive();
+        // With an existing ACTIVE auction, getPhase(auctionId) == Phase.COMMIT iff before commitDeadline.
+        if (block.timestamp >= a.commitDeadline) revert NotInCommitPhase();
+        if (commitment == bytes32(0)) revert InvalidCommitment();
+        if (msg.value < a.minDeposit) revert InsufficientDeposit();
+
+        BidCommitment storage c = commitments[auctionId][msg.sender];
+        if (c.commitment != bytes32(0)) revert CommitmentAlreadySubmitted();
+
+        c.commitment = commitment;
+        c.deposit = msg.value;
+        // Fresh slots already hold revealed = false and revealedBid = 0.
+        emit BidCommitted(auctionId, msg.sender, commitment, msg.value);
     }
 
     /**
